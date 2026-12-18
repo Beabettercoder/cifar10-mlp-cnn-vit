@@ -1,0 +1,153 @@
+# Base protocol locked across the entire study.
+project_name: nn_cls_study
+
+data:
+  root: ./data_cache
+  split_seed: 20261125
+  perm_seed: 7103
+  cifar10:
+    num_classes: 10
+    image_size: 32
+    in_channels: 3
+    train_size: 45000
+    val_size: 5000
+    test_size: 10000
+    mean: [0.4914, 0.4822, 0.4465]
+    std: [0.2470, 0.2435, 0.2616]
+  mnist:
+    num_classes: 10
+    image_size: 28
+    in_channels: 1
+    train_size: 54000
+    val_size: 6000
+    test_size: 10000
+    mean: [0.1307]
+    std: [0.3081]
+
+# Standard 5 seeds for main comparison & key ablations; first 3 seeds for dense sweeps.
+seeds_5: [17, 37, 73, 101, 2026]
+seeds_3: [17, 37, 73]
+
+# Default training recipe (overridden by Exp 0 calibrated LR/WD via calibrated_hparams.json when present).
+training:
+  optimizer: adamw
+  betas: [0.9, 0.999]
+  batch_size: 128
+  cifar10_epochs: 100
+  mnist_epochs: 40
+  warmup_ratio: 0.05
+  min_lr: 1.0e-6
+  grad_clip_norm: 1.0
+  precision: bf16 # automatically falls back to fp32 when grad_norm_logging or no-norm runs require exact precision
+  num_workers: 0  # datasets are cached directly in RAM tensors for deterministic speed
+
+# Default anchor hyperparameters (fallback before Exp 0 calibration writes calibrated_hparams.json)
+default_hparams:
+  mlp:
+    lr: 1.0e-3
+    weight_decay: 5.0e-2
+  cnn:
+    lr: 1.0e-3
+    weight_decay: 5.0e-2
+  vit:
+    lr: 1.0e-3
+    weight_decay: 5.0e-2
+
+# Anchor architectures (~1.0M parameters on CIFAR-10)
+anchors:
+  cifar10:
+    mlp:
+      family: mlp
+      width: 256
+      depth: 4
+      residual: false
+      use_norm: true
+      norm_type: bn
+      activation: gelu
+      res_branch_scale: none
+    cnn:
+      family: cnn
+      base_width: 38
+      blocks_per_stage: 2
+      residual: true
+      use_norm: true
+      res_branch_scale: none
+    vit:
+      family: vit
+      patch_size: 4
+      dim: 160
+      depth: 4
+      heads: 4
+      mlp_ratio: 3.0
+      use_pos_embed: true
+      attn_residual: true
+      mlp_residual: true
+      pool: cls
+      use_norm: true
+      res_branch_scale: none
+  mnist:
+    mlp:
+      family: mlp
+      width: 464
+      depth: 4
+      residual: false
+      use_norm: true
+      norm_type: bn
+      activation: gelu
+    cnn:
+      family: cnn
+      base_width: 38
+      blocks_per_stage: 2
+      residual: true
+      use_norm: true
+    vit:
+      family: vit
+      patch_size: 4
+      dim: 160
+      depth: 4
+      heads: 4
+      mlp_ratio: 3.0
+      use_pos_embed: true
+      attn_residual: true
+      mlp_residual: true
+      pool: cls
+      use_norm: true
+
+# Width scaling tiers at fixed anchor depth (Exp 2)
+capacity_tiers:
+  0.1M:
+    mlp_width: 32
+    cnn_width: 12
+    vit_dim: 48
+    vit_heads: 2
+  0.3M:
+    mlp_width: 90
+    cnn_width: 21
+    vit_dim: 84
+    vit_heads: 3
+  1.0M:
+    mlp_width: 256
+    cnn_width: 38
+    vit_dim: 160
+    vit_heads: 4
+  3.0M:
+    mlp_width: 600
+    cnn_width: 67
+    vit_dim: 272
+    vit_heads: 8
+  10.0M:
+    mlp_width: 1384
+    cnn_width: 122
+    vit_dim: 500
+    vit_heads: 10
+
+eval:
+  ece_bins: 15
+  bootstrap_resamples: 2000
+  shift_grid: [-8, -4, 0, 4, 8]
+  # Sanity-check bands from literature/experience (NOT targets to force; only bug alarms)
+  sanity_bands:
+    cifar10_cnn: [0.89, 0.97]
+    cifar10_vit: [0.75, 0.91]
+    cifar10_mlp: [0.55, 0.75]
+    mnist_all: [0.975, 0.999]

@@ -1,0 +1,71 @@
+# Staged experiment definitions (no double-counting; explicit reuse tags).
+# Stages:
+#   stage1_calibrate -> Exp 0 (fair LR/WD grids on Val only)
+#   stage2_main      -> Exp 1 (CIFAR-10 anchor + MNIST saturation control)
+#   stage3_scaling   -> Exp 2 (Capacity width scaling)
+#   stage4_spatial   -> Exp 3 (Spatial corruptions, no-aug, ViT PE/patch, step-matched data curve)
+#   stage5_depth_res -> Exp 4 (Depth x Residual + No-Norm controls + FP32 grad norms)
+
+lr_grid_anchor: [1.0e-4, 3.0e-4, 1.0e-3, 3.0e-3, 1.0e-2]
+wd_grid_anchor: [1.0e-4, 5.0e-2]
+lr_grid_edge: [1.0e-4, 3.0e-4, 1.0e-3, 3.0e-3]
+
+stages:
+  stage1_calibrate:
+    description: "Exp 0: Val-only LR/WD calibration for anchors, deep/large/low-data edge regimes, and No-Norm deep networks."
+    seed: 17
+    edge_epochs: 60
+    no_norm_lr_grid: [1.0e-4, 3.0e-4, 1.0e-3]
+
+  stage2_main:
+    description: "Exp 1: Main CIFAR-10 anchor comparison (5 seeds) and MNIST saturation control."
+    cifar10_seeds: [17, 37, 73, 101, 2026]
+    mnist_seeds: [17, 37, 73, 101, 2026]
+    mnist_perm_seeds: [17, 37, 73]
+
+  stage3_scaling:
+    description: "Exp 2: Pure width scaling across [0.1M, 0.3M, 1.0M, 3.0M, 10.0M] (1.0M reuses Exp 1)."
+    tiers: ["0.1M", "0.3M", "3.0M", "10.0M"]
+    reused_tiers: ["1.0M"]
+    seeds: [17, 37, 73]
+
+  stage4_spatial:
+    description: "Exp 3: Spatial permutation, no-aug baseline, ViT PE/patch ablations, sanity check, and step-matched data curve."
+    perm_5_types: ["pixel", "patch4"]
+    perm_5_seeds: [17, 37, 73, 101, 2026]
+    perm_optional_types: ["patch8"]
+    perm_optional_seeds: [17, 37, 73]
+    no_aug_seeds: [17, 37, 73, 101, 2026]
+    vit_no_pe_seeds: [17, 37, 73, 101, 2026]
+    vit_sanity_seeds: [17, 37, 73]
+    vit_patch_sizes: [8, 16]
+    vit_patch_optional: [2]
+    vit_patch_seeds: [17, 37, 73]
+    # Data efficiency: fixed total optimizer steps = 35100 (1-25% only; 100% reference uses 35200 and best validation),
+    # seed-nested subsets, evaluated with LAST checkpoint to avoid checkpoint selection for the primary low-data result.
+    data_fractions: [0.01, 0.05, 0.10, 0.25]
+    data_total_steps: 35100
+    data_eval_every_steps: 351
+    data_seeds: [17, 37, 73]
+
+  stage5_depth_res:
+    description: "Exp 4: Depth x Residual interaction (with BN/LN + No-Norm controls) in FP32 with per-layer grad norms."
+    seeds: [17, 37, 73]
+    precision: fp32
+    grad_log_epochs: [1, 5, 10, 20, 40, 60, 80, 100]
+    mlp:
+      width: 256
+      depths: [1, 2, 4, 8, 16, 32]
+      no_norm_depths: [2, 8, 32]
+    cnn:
+      base_width: 32
+      # 6n + 2 layers -> n in {1, 2, 3, 5, 7, 9}
+      blocks_per_stage: [1, 2, 3, 5, 7, 9]
+      no_norm_blocks_per_stage: [1, 3, 9] # 8, 20, 56 layers
+    vit:
+      patch_size: 4
+      dim: 160
+      heads: 4
+      mlp_ratio: 3.0
+      depths: [1, 2, 4, 6, 8, 12]
+      sublayer_ablation_depths_optional: [4, 12]
